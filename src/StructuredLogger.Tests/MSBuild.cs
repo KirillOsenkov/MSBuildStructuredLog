@@ -20,6 +20,10 @@ namespace StructuredLogger.Tests
         [ModuleInitializer]
         public static void InitializeModule()
         {
+            // With telemetry enabled, MSBuild 18 loads Microsoft.VisualStudio.Telemetry.dll, which is not
+            // in the MSBuild directory, so MSBuildLocator can't find it and the build fails.
+            Environment.SetEnvironmentVariable("MSBUILD_TELEMETRY_OPTOUT", "1");
+
             Microsoft.Build.Locator.MSBuildLocator.RegisterDefaults();
         }
 

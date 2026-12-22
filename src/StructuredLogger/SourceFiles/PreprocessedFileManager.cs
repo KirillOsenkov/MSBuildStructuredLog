@@ -141,6 +141,9 @@ public class PreprocessedFileManager
 
     private Dictionary<string, Bucket> GetImportMap(string projectEvaluationKey)
     {
+        // The import maps are filled in background tasks started by BuildImportMap()
+        build.WaitForBackgroundTasks();
+
         if (projectEvaluationKey != null && importMapsPerEvaluation.TryGetValue(projectEvaluationKey, out var importMap))
         {
             return importMap;
@@ -174,6 +177,11 @@ public class PreprocessedFileManager
     private static void AddImport(Dictionary<string, Bucket> importMap, Import import)
     {
         string project = import.ProjectFilePath;
+        if (project == null)
+        {
+            return;
+        }
+
         string importedProject = import.ImportedProjectFilePath;
         int line = import.Line;
         int column = import.Column;
