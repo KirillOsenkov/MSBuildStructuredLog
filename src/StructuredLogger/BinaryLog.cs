@@ -143,14 +143,9 @@ namespace Microsoft.Build.Logging.StructuredLogger
 
             structuredLogger.Shutdown();
 
-            build = StructuredLogger.CurrentBuild;
+            // Shutdown() sets this static property. Clear it so that the build isn't kept in memory,
+            // but don't read it: another thread calling ReadBuild may have already changed it.
             StructuredLogger.CurrentBuild = null;
-
-            if (build == null)
-            {
-                build = new Build() { Succeeded = false };
-                build.AddChild(new Error() { Text = "Error when opening the log file." });
-            }
 
             if (build.SourceFilesArchive == null && projectImportsArchive != null)
             {
@@ -179,7 +174,7 @@ namespace Microsoft.Build.Logging.StructuredLogger
                 build.AddChild(node);
             }
 
-            if (eventSource.HasEncounteredTruncation && build != null)
+            if (eventSource.HasEncounteredTruncation)
             {
                 build.AddChild(new Error()
                 {
