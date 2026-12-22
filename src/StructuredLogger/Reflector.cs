@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Build.Framework;
@@ -188,18 +189,20 @@ namespace Microsoft.Build.Logging.StructuredLogger
         }
 #endif
 
-        private static MethodInfo enumerateItemsPerType;
+        // Keyed by type, because ItemDictionary<ProjectItemInstance> and ItemDictionary<ProjectItem>
+        // can both be logged in the same process and each needs its own MethodInfo.
+        private static readonly ConcurrentDictionary<Type, MethodInfo> enumerateItemsPerTypeMethods = new();
+
 #if NET8_0_OR_GREATER
         [DynamicDependency("EnumerateItemsPerType", "Microsoft.Build.Collections.ItemDictionary`1", "Microsoft.Build")]
+        [UnconditionalSuppressMessage(
+            "Trimming",
+            "IL2035",
+            Justification = "An app that doesn't reference Microsoft.Build never logs an ItemDictionary.")]
 #endif
         public static MethodInfo GetEnumerateItemsPerTypeMethod(Type itemDictionary)
         {
-            if (enumerateItemsPerType == null)
-            {
-                enumerateItemsPerType = FindEnumerateItemsPerTypeMethod(itemDictionary);
-            }
-
-            return enumerateItemsPerType;
+            return enumerateItemsPerTypeMethods.GetOrAdd(itemDictionary, static type => FindEnumerateItemsPerTypeMethod(type));
         }
 
 #if NET8_0_OR_GREATER
@@ -235,6 +238,99 @@ namespace Microsoft.Build.Logging.StructuredLogger
             var callbackArguments = callbackType.GetGenericArguments();
             return callbackArguments[0] == typeof(string) &&
                 typeof(IEnumerable).IsAssignableFrom(callbackArguments[1]);
+        }
+
+        private static readonly ConcurrentDictionary<Type, (Func<object, string> name, Func<object, string> value)> propertyAccessors = new();
+
+        /// <summary>
+        /// Reads the name and value of a ProjectPropertyInstance, ProjectProperty or ProjectMetadata.
+        /// They are defined in Microsoft.Build.dll, which this library doesn't reference.
+        /// </summary>
+#if NET8_0_OR_GREATER
+        [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, "Microsoft.Build.Execution.ProjectPropertyInstance", "Microsoft.Build")]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, "Microsoft.Build.Evaluation.ProjectProperty", "Microsoft.Build")]
+        [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, "Microsoft.Build.Evaluation.ProjectMetadata", "Microsoft.Build")]
+        [UnconditionalSuppressMessage(
+            "Trimming",
+            "IL2035",
+            Justification = "An app that doesn't reference Microsoft.Build never logs these types.")]
+#endif
+        internal static bool TryGetPropertyNameAndValue(object property, out string name, out string value)
+        {
+            name = null;
+            value = null;
+
+            if (property == null)
+            {
+                return false;
+            }
+
+            var accessors = propertyAccessors.GetOrAdd(
+                property.GetType(),
+                static type => (GetPropertyAccessor<string>(type, "Name"), GetPropertyAccessor<string>(type, "EvaluatedValue")));
+            if (accessors.name == null || accessors.value == null)
+            {
+                return false;
+            }
+
+            name = accessors.name(property);
+            value = accessors.value(property);
+            return true;
+        }
+
+        private static readonly ConcurrentDictionary<Type, (Func<object, string> include, Func<object, IEnumerable> metadata)> itemAccessors = new();
+
+        /// <summary>
+        /// Reads the include and metadata of a ProjectItem, which is logged when a project is evaluated
+        /// through a ProjectCollection. Unlike ProjectItemInstance, it doesn't implement ITaskItem.
+        /// </summary>
+#if NET8_0_OR_GREATER
+        [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, "Microsoft.Build.Evaluation.ProjectItem", "Microsoft.Build")]
+        [UnconditionalSuppressMessage(
+            "Trimming",
+            "IL2035",
+            Justification = "An app that doesn't reference Microsoft.Build never logs this type.")]
+#endif
+        internal static bool TryGetItemIncludeAndMetadata(object item, out string include, out IEnumerable metadata)
+        {
+            include = null;
+            metadata = null;
+
+            if (item == null)
+            {
+                return false;
+            }
+
+            var accessors = itemAccessors.GetOrAdd(
+                item.GetType(),
+                static type => (GetPropertyAccessor<string>(type, "EvaluatedInclude"), GetPropertyAccessor<IEnumerable>(type, "Metadata")));
+            if (accessors.include == null || accessors.metadata == null)
+            {
+                return false;
+            }
+
+            include = accessors.include(item);
+            metadata = accessors.metadata(item);
+            return true;
+        }
+
+#if NET8_0_OR_GREATER
+        [UnconditionalSuppressMessage(
+            "Trimming",
+            "IL2070",
+            Justification = "The reflected properties are preserved by the DynamicDependency attributes on the callers.")]
+#endif
+        private static Func<object, T> GetPropertyAccessor<T>(Type type, string propertyName) where T : class
+        {
+            var property = type.GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
+            if (property == null || !typeof(T).IsAssignableFrom(property.PropertyType))
+            {
+                return null;
+            }
+
+            var instance = Expression.Parameter(typeof(object), "instance");
+            var body = Expression.Property(Expression.Convert(instance, property.DeclaringType), property);
+            return Expression.Lambda<Func<object, T>>(body, instance).Compile();
         }
     }
 }

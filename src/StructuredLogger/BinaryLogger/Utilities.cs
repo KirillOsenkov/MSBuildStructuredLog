@@ -68,8 +68,10 @@ namespace Microsoft.Build.Internal
                     {
                         callback(kvp);
                     }
-                    else
+                    else if (Logging.StructuredLogger.Reflector.TryGetPropertyNameAndValue(item, out string name, out string value) && !string.IsNullOrEmpty(name))
                     {
+                        // ProjectPropertyInstance, ProjectProperty or ProjectMetadata
+                        callback(new KeyValuePair<string, string>(name, value ?? string.Empty));
                     }
                 }
             }

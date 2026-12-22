@@ -1069,6 +1069,11 @@ namespace Microsoft.Build.Logging.StructuredLogger
                 {
                     Write(taskItem, writeMetadata);
                 }
+                else if (Reflector.TryGetItemIncludeAndMetadata(item, out string include, out IEnumerable metadata))
+                {
+                    WriteDeduplicatedString(include);
+                    WriteProperties(writeMetadata ? metadata : null);
+                }
                 else
                 {
                     WriteDeduplicatedString(item?.ToString() ?? ""); // itemspec

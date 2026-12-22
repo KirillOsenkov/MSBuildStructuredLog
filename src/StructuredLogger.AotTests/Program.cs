@@ -66,6 +66,30 @@ if (!hasRepresentativeNodes)
     return 8;
 }
 
+// Write the binlog back out, so that the writer is also compiled and run with Native AOT
+var replayedBinlogPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.binlog");
+try
+{
+    var reader = new BinLogReader();
+    var logger = new BinaryLogger { Parameters = $"LogFile={replayedBinlogPath};OmitInitialInfo" };
+    logger.Initialize(reader);
+    reader.Replay(binlogPath);
+    logger.Shutdown();
+
+    using var replayedStream = File.OpenRead(replayedBinlogPath);
+    var replayedRecordCount = BinaryLog.ReadRecords(replayedStream).Count();
+    Console.WriteLine($"Read {replayedRecordCount} records from the replayed binlog.");
+    if (replayedRecordCount != recordCount)
+    {
+        Console.Error.WriteLine($"Expected {recordCount} records in the replayed binlog but read {replayedRecordCount}.");
+        return 9;
+    }
+}
+finally
+{
+    File.Delete(replayedBinlogPath);
+}
+
 return 0;
 
 static bool ReportNodeCount<T>(Build build)

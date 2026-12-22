@@ -133,6 +133,96 @@ namespace Microsoft.Build.UnitTests
             AssertEx.EqualOrDiff(File.ReadAllText(xml1), File.ReadAllText(GetTestFile("4.xml")));
         }
 
+        private static string s_evaluationTestProject = @"
+         <Project xmlns='http://schemas.microsoft.com/developer/msbuild/2003'>
+            <PropertyGroup>
+               <TestProperty>Test</TestProperty>
+               <EscapedProperty>a%3Bb</EscapedProperty>
+               <EmptyProperty></EmptyProperty>
+            </PropertyGroup>
+
+            <ItemDefinitionGroup>
+               <TestItem>
+                  <DefaultMetadata>default</DefaultMetadata>
+               </TestItem>
+            </ItemDefinitionGroup>
+
+            <ItemGroup>
+               <TestItem Include='Test' TestMetadata='value' EscapedMetadata='c%3Bd' />
+               <TestItem Include='e%3Bf' />
+               <OtherItem Include='Other' />
+            </ItemGroup>
+
+            <Target Name='Target1' />
+         </Project>";
+
+        [Fact]
+        public void BuildLogsSameEvaluationDataAsMSBuild()
+        {
+            var binLog = GetTestFile("evaluation-build.binlog");
+            var msbuildBinLog = GetTestFile("evaluation-build-msbuild.binlog");
+
+            Assert.True(MSBuild.BuildProjectFromFile(
+                s_evaluationTestProject,
+                new BinaryLogger { Parameters = binLog },
+                new Microsoft.Build.Logging.BinaryLogger { Parameters = msbuildBinLog }));
+
+            AssertSameEvaluationData(binLog, msbuildBinLog);
+        }
+
+        [Fact]
+        public void ProjectCollectionLogsSameEvaluationDataAsMSBuild()
+        {
+            // A build logs ItemDictionary<ProjectItemInstance>, a ProjectCollection logs
+            // ItemDictionary<ProjectItem>. Do both in the same process.
+            Assert.True(BuildProject(s_testProject, GetTestFile("evaluation-before.binlog"), useInMemoryProject: false));
+
+            var binLog = GetTestFile("evaluation-collection.binlog");
+            var msbuildBinLog = GetTestFile("evaluation-collection-msbuild.binlog");
+
+            var loggers = new ILogger[]
+            {
+                new BinaryLogger { Parameters = binLog },
+                new Microsoft.Build.Logging.BinaryLogger { Parameters = msbuildBinLog }
+            };
+
+            using (var projectCollection = new Evaluation.ProjectCollection(
+                globalProperties: null,
+                loggers,
+                Evaluation.ToolsetDefinitionLocations.Default))
+            {
+                MSBuild.CreateInMemoryProject(s_evaluationTestProject, projectCollection);
+                projectCollection.UnregisterAllLoggers();
+            }
+
+            AssertSameEvaluationData(binLog, msbuildBinLog);
+        }
+
+        private static void AssertSameEvaluationData(string binLog, string msbuildBinLog)
+        {
+            var actual = Serialization.Read(binLog).FindChildrenRecursive<ProjectEvaluation>();
+            var expected = Serialization.Read(msbuildBinLog).FindChildrenRecursive<ProjectEvaluation>();
+
+            Assert.NotEmpty(expected);
+            Assert.Equal(expected.Count, actual.Count);
+
+            for (int i = 0; i < expected.Count; i++)
+            {
+                var expectedProperties = expected[i].GetProperties();
+                Assert.Equal("Test", expectedProperties["TestProperty"]);
+                Assert.Equal(expectedProperties, actual[i].GetProperties());
+
+                var expectedItems = GetItems(expected[i]);
+                Assert.NotEmpty(expectedItems);
+                Assert.Equal(expectedItems, GetItems(actual[i]));
+            }
+
+            static string[] GetItems(ProjectEvaluation evaluation) => evaluation
+                .FindChildrenRecursive<Item>()
+                .Select(item => $"{(item.Parent as NamedNode)?.Name}: {item.Text} {string.Join(", ", item.Children.OfType<Metadata>())}")
+                .ToArray();
+        }
+
         [Fact]
         public void TestReaderWriterRoundtripEquality()
         {

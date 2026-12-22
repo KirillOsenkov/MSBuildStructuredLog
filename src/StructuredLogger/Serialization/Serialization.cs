@@ -24,6 +24,31 @@ namespace Microsoft.Build.Logging.StructuredLogger
             .GetFields(BindingFlags.Public | BindingFlags.Static)
             .Select(f => f.Name).ToArray();
 
+        private static Dictionary<string, Type> objectModelTypes;
+
+        /// <summary>
+        /// Not used by this library, kept for compatibility. Use <see cref="CreateNode"/> to create nodes.
+        /// </summary>
+        public static Dictionary<string, Type> ObjectModelTypes
+        {
+#if NET8_0_OR_GREATER
+            [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Enumerates all types in the assembly, and trimming can remove some of them.")]
+#endif
+            get
+            {
+                if (objectModelTypes == null)
+                {
+                    objectModelTypes = typeof(TreeNode)
+                        .Assembly
+                        .GetTypes()
+                        .Where(t => typeof(BaseNode).IsAssignableFrom(t))
+                        .ToDictionary(t => t.Name);
+                }
+
+                return objectModelTypes;
+            }
+        }
+
         public static Build ReadXmlLog(Stream stream) => XmlLogReader.ReadFromXml(stream);
         public static Build ReadBuildLog(Stream stream, byte[] projectImportsArchive = null) => BuildLogReader.Read(stream, projectImportsArchive);
         public static Build ReadBinLog(Stream stream, byte[] projectImportsArchive = null) => BinaryLog.ReadBuild(stream, projectImportsArchive);
