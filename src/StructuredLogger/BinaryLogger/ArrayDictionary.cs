@@ -220,11 +220,8 @@ namespace Microsoft.Build.Collections
 
         public void Sort()
         {
-            if (sorted)
-            {
-                return;
-            }
-
+            // Always take the lock, so that no caller returns and reads the arrays
+            // while another thread is still sorting them.
             lock (keys)
             {
                 if (sorted)
@@ -232,9 +229,8 @@ namespace Microsoft.Build.Collections
                     return;
                 }
 
+                Array.Sort(keys, values, 0, count);
                 sorted = true;
-
-                Array.Sort(keys, values);
             }
         }
 
