@@ -99,6 +99,11 @@ namespace Microsoft.Build.Logging.StructuredLogger
 
         protected virtual bool IsSelectable => true;
 
+        /// <summary>
+        /// False if keyboard navigation in the tree should skip this node.
+        /// </summary>
+        public virtual bool IsFocusable => true;
+
         public bool IsSearchResult
         {
             get => HasFlag(NodeFlags.SearchResult);

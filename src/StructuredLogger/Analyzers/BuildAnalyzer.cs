@@ -356,10 +356,6 @@ namespace Microsoft.Build.Logging.StructuredLogger
             {
                 resolveAssemblyReferenceAnalyzer.AnalyzeResolveAssemblyReference(task);
             }
-            else if (task.Name == "Message")
-            {
-                MessageTaskAnalyzer.Analyze(task);
-            }
             else if (task.Name == "Csc")
             {
                 var (analyzerReport, generatorReport) = CscTaskAnalyzer.Analyze(task);

@@ -87,6 +87,148 @@ namespace StructuredLogger.Tests
             Assert.Null(matcher.IsMatch(new Property { Name = "bar", Value = "Foo" }));
         }
 
+        /// <summary>
+        /// Two projects, each with a Build target that has a Message task.
+        /// </summary>
+        private static Build CreateBuildWithMessageTasks()
+        {
+            Strings.Initialize("en-US");
+            var build = new Build();
+
+            foreach (var projectName in new[] { "First", "Second" })
+            {
+                var project = new Project { Name = projectName, ProjectFile = $@"C:\{projectName}\{projectName}.csproj" };
+                var target = new Target { Name = "Build" };
+                var task = new Task { Name = "Message" };
+                task.AddChild(new Message { Text = $"hello from {projectName}" });
+                target.AddChild(task);
+                project.AddChild(target);
+                build.AddChild(project);
+            }
+
+            BuildAnalyzer.AnalyzeBuild(build);
+
+            build.VisitAllChildren<BaseNode>(node =>
+            {
+                var (fields, count) = NodeQueryMatcher.PopulateSearchFields(node);
+                build.StringTable.Intern(fields.Take(count).ToArray());
+            });
+
+            return build;
+        }
+
+        private static string[] Find(string query, bool useIndex)
+        {
+            var build = CreateBuildWithMessageTasks();
+            var results = useIndex
+                ? new SearchIndex(build) { MaxResults = 100 }.FindNodes(query, default)
+                : new Search(new[] { build }, build.StringTable.Instances, 100, markResultsInTree: false).FindNodes(query, default);
+            return results
+                .Select(r => new ProxyNode { Original = r.Node, SearchResult = r }.ToString())
+                .OrderBy(s => s)
+                .ToArray();
+        }
+
+        /// <summary>
+        /// https://github.com/KirillOsenkov/MSBuildStructuredLog/issues/493
+        /// </summary>
+        [Theory]
+        [InlineData("$message hello", "First", "Second")]
+        [InlineData("$message project(First)", "First")]
+        [InlineData("$message under($target Build)", "First", "Second")]
+        [InlineData("$message project(First) under($target Build)", "First")]
+        [InlineData("$message under($target Build) project(First)", "First")]
+        [InlineData("$message under($project First) under($target Build)", "First")]
+        [InlineData("$message project(First) under($target Clean)")]
+        [InlineData("$message project(First) notunder($target Build)")]
+        [InlineData("$message hello not(First)", "Second")]
+        [InlineData("$message not(project(First))", "First", "Second")]
+        [InlineData("hello $message not(under(First))", "First", "Second")]
+        public void SearchClausesAreCombined(string query, params string[] expectedProjects)
+        {
+            foreach (var useIndex in new[] { false, true })
+            {
+                var results = Find(query, useIndex);
+                Assert.Equal(expectedProjects.Length, results.Length);
+                for (int i = 0; i < results.Length; i++)
+                {
+                    Assert.EndsWith($"hello from {expectedProjects[i]}", results[i]);
+                }
+            }
+        }
+
+        /// <summary>
+        /// https://github.com/KirillOsenkov/MSBuildStructuredLog/issues/836
+        /// </summary>
+        [Theory]
+        [InlineData("$task")]
+        [InlineData("$task Message")]
+        [InlineData("$task Message under($target Build)")]
+        public void MessageTaskIsFoundByNameAndDisplayedWithText(string query)
+        {
+            var expected = new[] { "Task Message: hello from First", "Task Message: hello from Second" };
+
+            foreach (var useIndex in new[] { false, true })
+            {
+                Assert.Equal(expected, Find(query, useIndex));
+            }
+
+            var task = CreateBuildWithMessageTasks().FindFirstDescendant<Task>();
+            Assert.Equal("Message", task.Name);
+            Assert.Equal("Message: hello from First", task.Title);
+            Assert.Equal("Message: hello from First", task.ToString());
+            Assert.Equal("Message: hello from First", task.GetFullText());
+        }
+
+        /// <summary>
+        /// https://github.com/KirillOsenkov/MSBuildStructuredLog/issues/779
+        /// </summary>
+        [Fact]
+        public void DoubleWritesAreResolvedAgainstTheProjectDirectory()
+        {
+            Strings.Initialize("en-US");
+            var build = new Build();
+
+            void AddCompilation(string projectFile, string output)
+            {
+                var project = new Project { Name = "p", ProjectFile = projectFile };
+                var target = new Target { Name = "CoreCompile" };
+                var task = new CscTask { Name = "Csc" };
+                var parameters = new Folder { Name = Strings.Parameters };
+                parameters.AddChild(new Property { Name = "OutputAssembly", Value = output });
+                task.AddChild(parameters);
+                target.AddChild(task);
+                project.AddChild(target);
+                build.AddChild(project);
+            }
+
+            // same relative path in different projects
+            AddCompilation(@"C:\a\a.csproj", @"obj\lib.dll");
+            AddCompilation(@"C:\b\b.csproj", @"obj\lib.dll");
+
+            // one project compiled twice
+            AddCompilation(@"C:\c\c.csproj", @"obj\twice.dll");
+            AddCompilation(@"C:\c\c.csproj", @"obj\twice.dll");
+
+            // different projects, different text, same file
+            AddCompilation(@"C:\d\d.csproj", @"..\shared\out.dll");
+            AddCompilation(@"C:\e\e.csproj", @"C:\shared\out.dll");
+
+            // the temporary project that WPF compiles first
+            AddCompilation(@"C:\w\w_abcdefgh_wpftmp.csproj", @"obj\w.dll");
+            AddCompilation(@"C:\w\w.csproj", @"obj\w.dll");
+
+            BuildAnalyzer.AnalyzeBuild(build);
+
+            var doubleWrites = DoubleWritesAnalyzer.GetDoubleWrites(build).ToArray();
+            Assert.Equal(new[] { @"C:\c\obj\twice.dll", @"C:\shared\out.dll" }, doubleWrites.Select(d => d.Key));
+
+            foreach (var doubleWrite in doubleWrites)
+            {
+                Assert.Equal(2, doubleWrite.Value.Count);
+            }
+        }
+
         [Theory]
         [InlineData("duration")]
         [InlineData("start")]

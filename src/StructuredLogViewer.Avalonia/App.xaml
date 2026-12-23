@@ -321,7 +321,7 @@
                            Text="Task "
                            Foreground="{Binding IsSelected, Converter={StaticResource LabelColorConverter}, ConverterParameter={StaticResource TaskStroke}}"/>
                 <TextBlock Classes="nodeText"
-                           Text="{Binding Name}" />
+                           Text="{Binding Title}" />
                 <TextBlock Name="duration"
                            Classes="nodeText"
                            Text="{Binding DurationText}"

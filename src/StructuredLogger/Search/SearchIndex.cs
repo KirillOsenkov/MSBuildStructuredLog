@@ -616,18 +616,13 @@ namespace Microsoft.Build.Logging.StructuredLogger
                 return null;
             }
 
-            bool showResult = matcher.IncludeMatchers.Count == 0;
+            // all under() and project() clauses have to match
             foreach (NodeQueryMatcher includeMatcher in matcher.IncludeMatchers)
             {
-                if (!showResult)
+                if (!NodeQueryMatcher.IsUnder(includeMatcher, result.Node))
                 {
-                    showResult = NodeQueryMatcher.IsUnder(includeMatcher, result.Node);
+                    return null;
                 }
-            }
-
-            if (!showResult)
-            {
-                return null;
             }
 
             foreach (NodeQueryMatcher excludeMatcher in matcher.ExcludeMatchers)

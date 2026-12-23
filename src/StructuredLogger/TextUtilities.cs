@@ -663,7 +663,12 @@ namespace Microsoft.Build.Logging.StructuredLogger
             for (int i = 0; i < parts.Length; i++)
             {
                 string part = parts[i];
-                if (stack.Count > 0 && parts[i] == "..")
+                if (part == ".")
+                {
+                    continue;
+                }
+
+                if (stack.Count > 0 && part == "..")
                 {
                     stack.RemoveAt(stack.Count - 1);
                 }

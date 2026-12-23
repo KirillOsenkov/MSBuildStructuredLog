@@ -246,6 +246,7 @@ namespace StructuredLogViewer
                     Terms.RemoveAt(termIndex);
                     var notMatcher = new NodeQueryMatcher(word);
                     NotMatchers.Add(notMatcher);
+                    continue;
                 }
 
                 if (word.StartsWith("project(", StringComparison.OrdinalIgnoreCase) && word.EndsWith(")"))
@@ -668,7 +669,9 @@ namespace StructuredLogViewer
                 // zeroth field is always the type
                 if (string.Equals(searchFields.array[0], TypeKeyword, StringComparison.OrdinalIgnoreCase) ||
                     // special case for types derived from Task, $task should still work
+                    // ($message only finds messages, use $task Message to find Message tasks)
                     (searchFields.count > 1 &&
+                    TypeKeyword != "message" &&
                     string.Equals(searchFields.array[0], Strings.Task, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(searchFields.array[1], TypeKeyword, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -772,18 +775,13 @@ namespace StructuredLogViewer
                 return null;
             }
 
-            bool showResult = IncludeMatchers.Count == 0;
+            // all under() and project() clauses have to match
             foreach (NodeQueryMatcher matcher in IncludeMatchers)
             {
-                if (!showResult)
+                if (!IsUnder(matcher, result.Node))
                 {
-                    showResult = IsUnder(matcher, result.Node);
+                    return null;
                 }
-            }
-
-            if (!showResult)
-            {
-                return null;
             }
 
             foreach (NodeQueryMatcher matcher in ExcludeMatchers)

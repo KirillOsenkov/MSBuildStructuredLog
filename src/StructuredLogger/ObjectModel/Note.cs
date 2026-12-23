@@ -4,6 +4,8 @@
     {
         protected override bool IsSelectable => false;
 
+        public override bool IsFocusable => false;
+
         public override string TypeName => nameof(Note);
     }
 }

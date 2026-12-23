@@ -75,7 +75,7 @@ namespace Microsoft.Build.Logging.StructuredLogger
                     return TextUtilities.Separate(" ", evaluation.Name, evaluation.AdornmentString, evaluation.EvaluationText);
                 }
 
-                string text = namedNode.Name;
+                string text = node is Task ? node.Title : namedNode.Name;
 
                 if (node is not Folder and not Item && includeType && node.GetType() != typeof(TimedNode))
                 {
@@ -291,6 +291,11 @@ namespace Microsoft.Build.Logging.StructuredLogger
                 {
                     return result;
                 }
+            }
+            else if (node is Task { Name: string name, Title: string title } && title.Length > name.Length)
+            {
+                // the text of the Message task
+                return title.Substring(name.Length);
             }
 
             return null;

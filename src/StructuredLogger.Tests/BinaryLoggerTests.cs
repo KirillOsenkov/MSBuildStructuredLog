@@ -366,6 +366,41 @@ namespace Microsoft.Build.UnitTests
             reader.ReachedEndOfStreamPrematurely.Should().BeTrue();
         }
 
+        /// <summary>
+        /// https://github.com/KirillOsenkov/MSBuildStructuredLog/issues/936
+        /// </summary>
+        [Fact]
+        public void Replay_InitializesStringsWhenBinlogHasNoCulture()
+        {
+            Strings.Initialize("de-DE");
+            Strings.Culture.Should().Be("de-DE");
+
+            using var stream = CreateFilteredReplayStream();
+            new BinLogReader().Replay(stream);
+
+            Strings.Culture.Should().Be("en-US");
+        }
+
+        /// <summary>
+        /// https://github.com/KirillOsenkov/MSBuildStructuredLog/issues/491
+        /// </summary>
+        [Fact]
+        public void StatisticsCloseTheBinlog()
+        {
+            var binLog = GetTestFile("stats.binlog");
+            using (var stream = CreateFilteredReplayStream())
+            using (var file = File.Create(binLog))
+            {
+                stream.CopyTo(file);
+            }
+
+            BinlogStats.Calculate(binLog).RecordCount.Should().BeGreaterThan(0);
+
+            using (new FileStream(binLog, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+            }
+        }
+
         [Fact]
         public void Replay_EventFilter_RetainsRequiredCulturePreamble()
         {

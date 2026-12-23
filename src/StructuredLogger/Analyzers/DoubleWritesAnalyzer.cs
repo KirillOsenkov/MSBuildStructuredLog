@@ -44,33 +44,48 @@ namespace Microsoft.Build.Logging.StructuredLogger
             }
             else if (task is CscTask cscTask && cscTask.CompilationWrites.HasValue)
             {
-                AnalyzeCompilationWrites("Csc", cscTask.CompilationWrites.Value);
+                AnalyzeCompilationWrites("Csc", cscTask, cscTask.CompilationWrites.Value);
             }
             else if (task is VbcTask vbcTask && vbcTask.CompilationWrites.HasValue)
             {
-                AnalyzeCompilationWrites("Vbc", vbcTask.CompilationWrites.Value);
+                AnalyzeCompilationWrites("Vbc", vbcTask, vbcTask.CompilationWrites.Value);
             }
             else if (task is FscTask fscTask && fscTask.CompilationWrites.HasValue)
             {
-                AnalyzeCompilationWrites("Fsc", fscTask.CompilationWrites.Value);
+                AnalyzeCompilationWrites("Fsc", fscTask, fscTask.CompilationWrites.Value);
             }
         }
 
         private void AnalyzeCopyTask(CopyTask copyTask)
         {
+            var projectDirectory = copyTask.GetNearestParent<Project>()?.ProjectDirectory;
+
             foreach (var copyOperation in copyTask.FileCopyOperations)
             {
                 if (copyOperation.Copied)
                 {
-                    ProcessCopy(copyOperation.Source, copyOperation.Destination);
+                    AddWrite(
+                        GetFullPath(copyOperation.Source, projectDirectory),
+                        GetFullPath(copyOperation.Destination, projectDirectory));
                 }
             }
         }
 
-        private void AnalyzeCompilationWrites(string compiler, CompilationWrites writes)
+        private void AnalyzeCompilationWrites(string compiler, Task task, CompilationWrites writes)
         {
-            var fullPath = writes.AssemblyOrRefAssembly;
-            var source = $"{compiler} invocation for {fullPath}";
+            var project = task.GetNearestParent<Project>();
+            var projectDirectory = project?.ProjectDirectory;
+
+            // WPF compiles a temporary project to the same output before the actual compilation, this is by design
+            if (Path.GetFileNameWithoutExtension(project?.ProjectFile)?.EndsWith("_wpftmp", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                return;
+            }
+
+            // Two compilations can have the same output, so the text has to be different for each task.
+            // $index can be used to search for the task.
+            var source = $"{compiler} invocation for {writes.AssemblyOrRefAssembly} in {project?.ProjectFile} (${task.Index})";
+
             process(writes.Assembly);
             process(writes.RefAssembly);
             process(writes.Pdb);
@@ -81,12 +96,12 @@ namespace Microsoft.Build.Logging.StructuredLogger
             {
                 if (!string.IsNullOrEmpty(destination))
                 {
-                    ProcessCopy(source, destination);
+                    AddWrite(source, GetFullPath(destination, projectDirectory));
                 }
             }
         }
 
-        private void ProcessCopy(string source, string destination)
+        private void AddWrite(string source, string destination)
         {
             if (!fileCopySourcesForDestination.TryGetValue(destination, out var bucket))
             {
@@ -94,21 +109,32 @@ namespace Microsoft.Build.Logging.StructuredLogger
                 fileCopySourcesForDestination.Add(destination, bucket);
             }
 
-            bucket.Add(GetFullPath(source));
+            bucket.Add(source);
         }
 
         private static bool IsDoubleWrite(KeyValuePair<string, HashSet<string>> bucket) => bucket.Value.Count > 1;
 
-        private static string GetFullPath(string filePath)
+        private static string GetFullPath(string filePath, string projectDirectory)
         {
-            if (string.IsNullOrEmpty(filePath) || filePath.Contains(" invocation for "))
+            if (string.IsNullOrEmpty(filePath))
             {
                 return filePath;
             }
 
             try
             {
-                filePath = new FileInfo(filePath).FullName;
+                if (!IsRooted(filePath))
+                {
+                    if (string.IsNullOrEmpty(projectDirectory))
+                    {
+                        return filePath;
+                    }
+
+                    filePath = Path.Combine(projectDirectory, filePath);
+                }
+
+                // not Path.GetFullPath, because the log can be from a different OS
+                filePath = TextUtilities.NormalizeFilePath(filePath);
             }
             // https://github.com/KirillOsenkov/MSBuildStructuredLog/issues/679
             catch
@@ -117,5 +143,8 @@ namespace Microsoft.Build.Logging.StructuredLogger
 
             return filePath;
         }
+
+        private static bool IsRooted(string filePath)
+            => Path.IsPathRooted(filePath) || (filePath.Length > 1 && filePath[1] == ':');
     }
 }

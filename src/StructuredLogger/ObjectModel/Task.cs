@@ -15,6 +15,24 @@ namespace Microsoft.Build.Logging.StructuredLogger
 
         public int? LineNumber { get; set; }
 
+        /// <summary>
+        /// The name of the task. For the Message task the text of the message is appended.
+        /// </summary>
+        public override string Title
+        {
+            get
+            {
+                if (Name == "Message" && HasChildren && GetMessages().FirstOrDefault()?.ShortenedText is string text)
+                {
+                    return $"{Name}: {text}";
+                }
+
+                return Name;
+            }
+        }
+
+        public override string ToString() => Title;
+
         public IReadOnlyList<Message> GetMessages()
         {
             TreeNode node = this;

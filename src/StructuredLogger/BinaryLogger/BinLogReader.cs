@@ -83,6 +83,10 @@ namespace Microsoft.Build.Logging.StructuredLogger
 
         public void Replay(Stream stream, Progress progress)
         {
+            // Older binlogs don't record the culture. For newer ones this is called again
+            // with the right culture when the culture message is read.
+            Strings.Initialize();
+
             var gzipStream = new GZipStream(stream, CompressionMode.Decompress, leaveOpen: true);
             var bufferedStream = new BufferedStream(gzipStream, 32768);
             var binaryReader = new BinaryReader(bufferedStream);

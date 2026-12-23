@@ -198,6 +198,8 @@ namespace StructuredLogger.Tests
         [InlineData(@"\a\\b\c.txt", @"/a/b/c.txt")]
         [InlineData(@"\\a\b\c.txt", @"\\a\b\c.txt")]
         [InlineData(@"\a\..\c.txt", @"/c.txt")]
+        [InlineData(@"C:\a\.\b\.\c.txt", @"C:\a\b\c.txt")]
+        [InlineData(@"/a/./b/.c/c.txt", @"/a/b/.c/c.txt")]
         public void TestNormalizePath(string path, string expected)
         {
             var actual = TextUtilities.NormalizeFilePath(path);

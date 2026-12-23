@@ -74,7 +74,7 @@ namespace StructuredLogViewer
             var block = new Block();
             block.StartTime = node.StartTime;
             block.EndTime = node.EndTime;
-            block.Text = node.Name;
+            block.Text = node.Title;
             block.Indent = node.GetParentChainIncludingThis().Count();
             block.Node = node;
             block.HasError = node is Microsoft.Build.Logging.StructuredLogger.Task && node.FindFirstDescendant<Error>() != null;

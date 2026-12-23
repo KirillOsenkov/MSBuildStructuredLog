@@ -96,6 +96,7 @@
          TargetType="{x:Type TreeViewItem}">
     <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
     <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+    <Setter Property="Focusable" Value="{Binding IsFocusable, Mode=OneTime}" />
     <Setter Property="Visibility" Value="{Binding IsVisible, Mode=TwoWay, Converter={StaticResource booleanToVisibilityConverter}}" />
     <Setter Property="Background"
             Value="Transparent"/>
