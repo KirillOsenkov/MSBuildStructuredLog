@@ -195,10 +195,19 @@ namespace Microsoft.Build.UnitTests
                 projectCollection.UnregisterAllLoggers();
             }
 
-            AssertSameEvaluationData(binLog, msbuildBinLog);
+            // MSBuild 17 writes the type name instead of the include for a ProjectItem,
+            // so its log can't be used as the reference for items here.
+            var expectedItems = new[]
+            {
+                "OtherItem: Other ",
+                "TestItem: Test DefaultMetadata = default, EscapedMetadata = c;d, TestMetadata = value",
+                "TestItem: e;f DefaultMetadata = default"
+            };
+
+            AssertSameEvaluationData(binLog, msbuildBinLog, expectedItems);
         }
 
-        private static void AssertSameEvaluationData(string binLog, string msbuildBinLog)
+        private static void AssertSameEvaluationData(string binLog, string msbuildBinLog, string[] expectedItems = null)
         {
             var actual = Serialization.Read(binLog).FindChildrenRecursive<ProjectEvaluation>();
             var expected = Serialization.Read(msbuildBinLog).FindChildrenRecursive<ProjectEvaluation>();
@@ -212,14 +221,14 @@ namespace Microsoft.Build.UnitTests
                 Assert.Equal("Test", expectedProperties["TestProperty"]);
                 Assert.Equal(expectedProperties, actual[i].GetProperties());
 
-                var expectedItems = GetItems(expected[i]);
-                Assert.NotEmpty(expectedItems);
-                Assert.Equal(expectedItems, GetItems(actual[i]));
+                var items = expectedItems ?? GetItems(expected[i]);
+                Assert.NotEmpty(items);
+                Assert.Equal(items, GetItems(actual[i]));
             }
 
             static string[] GetItems(ProjectEvaluation evaluation) => evaluation
                 .FindChildrenRecursive<Item>()
-                .Select(item => $"{(item.Parent as NamedNode)?.Name}: {item.Text} {string.Join(", ", item.Children.OfType<Metadata>())}")
+                .Select(item => $"{(item.Parent as NamedNode)?.Name}: {item.Text} {string.Join(", ", item.Children.OfType<Metadata>().Select(m => m.ToString()).OrderBy(m => m, StringComparer.Ordinal))}")
                 .ToArray();
         }
 
